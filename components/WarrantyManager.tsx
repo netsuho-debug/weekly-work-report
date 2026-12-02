@@ -94,10 +94,82 @@ export default function WarrantyManager({ items, today, prefill = null }: { item
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 처음 열 때 한 번만
   }, []);
 
+  // ── 보증서 사진·파일·PDF 로 채우기 ──────────────────────────────
+  // 사진은 화면에서 긴 변 2000px JPEG 로 줄여 보낸다 (휴대폰 원본은 수 MB). PDF 는 그대로 보낸다 (4MB 까지).
+  // 서버는 AI 로 읽기만 하고 저장하지 않는다.
+  const [scanning, setScanning] = useState(false);
+  const [scanNotes, setScanNotes] = useState<string[]>([]);
+  /** 카메라로 바로 찍기 (휴대폰에서 카메라가 열린다) */
+  const cameraRef = useRef<HTMLInputElement>(null);
+  /** 갤러리·컴퓨터에서 사진이나 PDF 파일 고르기 */
+  const fileRef = useRef<HTMLInputElement>(null);
+  const SCAN_MAX_BYTES = 4 * 1024 * 1024;
+
+  async function shrink(file: File): Promise<Blob> {
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+      const scale = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+      const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.85));
+      return blob ?? file;
+    } catch {
+      return file; // 줄이지 못하면 원본 그대로 (서버가 형식·크기를 다시 검사한다)
+    }
+  }
+
+  async function scanFile(file: File) {
+    if (scanning) return;
+    const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+    if (isPdf && file.size > SCAN_MAX_BYTES) {
+      setMessage({ kind: "error", text: "PDF 파일이 너무 큽니다 (4MB까지). 보증서 쪽만 따로 저장해 올려 주세요." });
+      if (fileRef.current) fileRef.current.value = "";
+      return;
+    }
+    setScanning(true);
+    setMessage(null);
+    setScanNotes([]);
+    try {
+      const body = new FormData();
+      if (isPdf) body.append("image", file, "warranty.pdf");
+      else body.append("image", await shrink(file), "warranty.jpg");
+      const res = await fetch("/api/warranty/scan", { method: "POST", body });
+      const data = (await res.json().catch(() => null)) as
+        | { ok: true; fields: Partial<WarrantyInput>; notes: string[] }
+        | { ok: false; message: string }
+        | null;
+      if (!data || !data.ok) {
+        setMessage({ kind: "error", text: data?.message ?? "보증서를 읽지 못했습니다. 잠시 후 다시 시도해 주세요." });
+        return;
+      }
+      const f = data.fields;
+      // 읽은 값으로 새 등록 폼을 연다. 공종만 읽고 기간을 못 읽었으면 법정 기본 기간을 채운다
+      const years = f.years ?? (f.trade ? String(getTrade(f.trade)?.years ?? "") : "");
+      open({ kind: "new" }, { ...EMPTY_INPUT, ...f, years });
+      if (f.trade) setAiTrade({ code: f.trade, source: "ai" });
+      setScanNotes(data.notes);
+      setMessage({
+        kind: "ok",
+        text: `보증서 ${isPdf ? "PDF" : "사진"}에서 읽은 내용을 채웠습니다. 원본과 맞는지 확인한 뒤 [저장]을 눌러 주세요.`,
+      });
+    } catch {
+      setMessage({ kind: "error", text: "서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요." });
+    } finally {
+      setScanning(false);
+      // 같은 파일을 다시 골라도 읽히도록 비운다
+      if (fileRef.current) fileRef.current.value = "";
+      if (cameraRef.current) cameraRef.current.value = "";
+    }
+  }
+
   function open(next: Editing, value: WarrantyInput) {
     setEditing(next);
     setInput(value);
     setAiTrade(null);
+    setScanNotes([]);
     setTouched({});
     setSubmitted(false);
     setServerErrors({});
@@ -216,17 +288,97 @@ export default function WarrantyManager({ items, today, prefill = null }: { item
         </p>
       )}
 
+      {/* 보증서 고르기: ① 카메라로 찍기(휴대폰에서 카메라가 바로 열림) ② 사진·PDF 파일 고르기. 화면에는 숨기고 버튼으로 연다 */}
+      <input
+        ref={cameraRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void scanFile(file);
+        }}
+      />
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*,application/pdf,.pdf"
+        className="hidden"
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void scanFile(file);
+        }}
+      />
+
       {editing === null ? (
-        <button
-          type="button"
-          onClick={() => open({ kind: "new" }, EMPTY_INPUT)}
-          className="w-full rounded-lg bg-brand px-4 py-3 text-base font-semibold text-white hover:bg-brand-dark"
-        >
-          + 보증 건 등록
-        </button>
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => cameraRef.current?.click()}
+              disabled={scanning}
+              className="rounded-lg bg-brand px-3 py-3 text-base font-semibold text-white hover:bg-brand-dark disabled:cursor-wait disabled:opacity-60"
+            >
+              {scanning ? "읽는 중..." : "📷 보증서 사진 찍기"}
+            </button>
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              disabled={scanning}
+              className="rounded-lg bg-brand px-3 py-3 text-base font-semibold text-white hover:bg-brand-dark disabled:cursor-wait disabled:opacity-60"
+            >
+              {scanning ? "읽는 중..." : "📄 파일 선택 (사진·PDF)"}
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => open({ kind: "new" }, EMPTY_INPUT)}
+            className="w-full rounded-lg border border-brand bg-white px-3 py-2.5 text-sm font-semibold text-brand hover:bg-blue-50"
+          >
+            + 직접 입력
+          </button>
+          <p className="text-xs text-zinc-500">
+            보증서(하자보수보증증권)를 사진으로 찍거나 사진·PDF 파일로 올리면 AI 가 공사명·공종·기간·업체·보증금을 읽어 칸을 채웁니다.
+            파일은 읽는 데만 쓰고 저장하지 않습니다. (PDF 는 4MB 까지)
+          </p>
+        </div>
       ) : (
         <form onSubmit={handleSave} noValidate aria-label="하자보증 입력" className={`${PANEL} space-y-3 px-4 py-4 sm:px-6 sm:py-5`}>
-          <h2 className="text-base font-bold sm:text-lg">{editing.kind === "new" ? "보증 건 등록" : "보증 건 고치기"}</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-bold sm:text-lg">{editing.kind === "new" ? "보증 건 등록" : "보증 건 고치기"}</h2>
+            {editing.kind === "new" && (
+              <span className="flex shrink-0 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => cameraRef.current?.click()}
+                  disabled={scanning}
+                  className="rounded-md border border-zinc-300 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+                >
+                  {scanning ? "읽는 중..." : "📷 사진"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  disabled={scanning}
+                  className="rounded-md border border-zinc-300 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+                >
+                  📄 파일·PDF
+                </button>
+              </span>
+            )}
+          </div>
+          {scanNotes.length > 0 && (
+            <ul role="status" className="list-disc rounded-md bg-orange-50 py-2 pl-7 pr-3 text-xs text-orange-900">
+              {scanNotes.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
+          )}
 
           {field("title", "공사명", { required: true, placeholder: "예: 본관 옥상 방수 공사" })}
 
