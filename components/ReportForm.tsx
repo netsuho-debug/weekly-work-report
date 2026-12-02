@@ -24,6 +24,10 @@ import {
   type TaskField,
 } from "@/lib/schema";
 import type { SavedReport, SubmitBody, SubmitResponse } from "@/lib/report-api";
+import type { ClaimResponse, ClaimView, WarrantyView } from "@/lib/warranty";
+import { isCompletionTask } from "@/lib/warranty-match";
+import Link from "next/link";
+import WarrantyHint, { type DecideFn } from "./WarrantyHint";
 
 type SectionKey = "this" | "next";
 
@@ -138,6 +142,8 @@ type ReportFormProps = {
   weekStart: string;
   thisWeekDescription: string;
   nextWeekDescription: string;
+  /** 2차 버전(하자보증): 내 청사의 만료 전 보증 건과 이번 주 청구 기록. 읽지 못했으면 null (알림 없이 동작) */
+  warranty?: { items: WarrantyView[]; claims: ClaimView[]; today: string } | null;
 };
 
 const subscribeNothing = () => () => {};
@@ -192,6 +198,7 @@ function ReportFormInner({
   nextWeekDescription,
   initialDraft,
   clientReady,
+  warranty = null,
 }: ReportFormInnerProps) {
   const router = useRouter();
   const storageKey = draftKey(officeId, weekStart);
@@ -238,6 +245,61 @@ function ReportFormInner({
   const latestState = useRef(state);
   /** 제출 진행 상태 */
   const [submitStatus, setSubmitStatus] = useState<SubmitStatus>({ kind: "idle" });
+
+  // ── 2차 버전: 하자 청구 알림 (PRD-v2-warranty.md must 2) ──────────
+  /** 이번 주에 남긴 청구 결정 (고르면 바로 서버에 기록하고 여기에도 반영한다) */
+  const [claims, setClaims] = useState<ClaimView[]>(warranty?.claims ?? []);
+  /** 지금 기록 중인 보증 건 번호 */
+  const [claimPending, setClaimPending] = useState<number | null>(null);
+  const [claimError, setClaimError] = useState<string | null>(null);
+
+  const decide: DecideFn = async (warrantyId, taskTitle, amount, decision) => {
+    setClaimPending(warrantyId);
+    setClaimError(null);
+    try {
+      const res = await fetch("/api/warranty/claims", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ warrantyId, taskTitle, amount, decision }),
+      });
+      const data = (await res.json().catch(() => null)) as ClaimResponse | null;
+      if (data?.ok) {
+        const saved = data.claim;
+        setClaims((prev) => [...prev.filter((c) => c.id !== saved.id), saved]);
+      } else {
+        setClaimError(data?.message ?? "청구 여부를 기록하지 못했습니다. 잠시 후 다시 눌러 주세요.");
+      }
+    } catch {
+      setClaimError("청구 여부를 기록하지 못했습니다. 연결을 확인한 뒤 다시 눌러 주세요.");
+    } finally {
+      setClaimPending(null);
+    }
+  };
+
+  const hintFor = (row: TaskRow) =>
+    warranty && warranty.items.length > 0 ? (
+      <WarrantyHint
+        title={row.values.title}
+        content={row.values.content}
+        amount={row.values.amount}
+        warranties={warranty.items}
+        claims={claims}
+        pending={claimPending}
+        today={warranty.today}
+        onDecide={decide}
+      />
+    ) : null;
+
+  /** 제출 뒤 "대장에 등록할까요?" 후보: 이번 주 작업 중 공사 완료로 보이고, 같은 이름의 보증 건이 아직 없는 것 */
+  const registerCandidates =
+    warranty && !state.this.none
+      ? state.this.rows.filter(
+          (r) =>
+            r.values.title.trim() !== "" &&
+            isCompletionTask(`${r.values.title} ${r.values.content}`) &&
+            !warranty.items.some((w) => w.title === r.values.title.trim()),
+        )
+      : [];
 
   /** 사용자가 내용을 고쳤을 때: 지난 제출 결과 문구를 치운다 (임시 저장 재개는 updateSection 이 한다) */
   function afterEdit() {
@@ -547,6 +609,7 @@ function ReportFormInner({
         rows={state.this.rows}
         none={state.this.none}
         showAllErrors={state.submitted}
+        renderAfterRow={hintFor}
         {...handlers("this")}
       />
       <ReportSection
@@ -557,8 +620,36 @@ function ReportFormInner({
         rows={state.next.rows}
         none={state.next.none}
         showAllErrors={state.submitted}
+        renderAfterRow={hintFor}
         {...handlers("next")}
       />
+
+      {claimError && (
+        <p role="alert" className="rounded-lg bg-red-50 px-4 py-2.5 text-sm text-red-800">
+          {claimError}
+        </p>
+      )}
+
+      {/* 제출 뒤: 공사 완료로 보이는 작업을 하자보증 대장에 등록하자고 제안한다 (저절로 등록하지 않는다 — PRD must 1) */}
+      {submitStatus.kind === "done" && registerCandidates.length > 0 && (
+        <div role="status" className="space-y-2 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-sm">
+          <p className="font-semibold">하자보증 대장에 등록할까요?</p>
+          <p className="text-xs text-zinc-500">공사를 마친 것으로 보이는 작업입니다. 등록해 두면 보증 만료 전에 알려 주고, 나중에 하자가 생기면 청구 대상인지 알려 줍니다.</p>
+          <ul className="space-y-1.5">
+            {registerCandidates.map((r) => (
+              <li key={r.id} className="flex items-center justify-between gap-2">
+                <span className="min-w-0 truncate">{r.values.title}</span>
+                <Link
+                  href={`/warranty?title=${encodeURIComponent(r.values.title.trim())}&content=${encodeURIComponent(r.values.content.trim().slice(0, 500))}`}
+                  className="shrink-0 rounded-md border border-brand px-2.5 py-1 text-xs font-semibold text-brand hover:bg-blue-50"
+                >
+                  대장에 등록
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* 제출 막대: 휴대폰에서 긴 보고를 쓰다가도 바로 제출할 수 있게 화면 아래에 붙어 있다 (디자인 4차) */}
       <div className="sticky bottom-0 -mx-4 space-y-1.5 border-t border-zinc-200 bg-white/95 px-4 pb-4 pt-3 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border sm:px-6">

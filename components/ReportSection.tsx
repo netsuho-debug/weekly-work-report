@@ -3,6 +3,7 @@
 // 값과 상태는 위쪽 ReportForm 이 들고 있고, 여기서는 보여 주기만 한다.
 // "작업 없음"을 체크하면 작업 칸을 접고 0건으로 제출한다 (작업 5).
 
+import { Fragment, type ReactNode } from "react";
 import TaskCard from "./TaskCard";
 import { MAX_TASKS_PER_SECTION, type TaskField, type TaskInput } from "@/lib/schema";
 import { PANEL } from "./PageShell";
@@ -30,6 +31,8 @@ type ReportSectionProps = {
   onRemove: (rowId: number) => void;
   onChange: (rowId: number, field: TaskField, value: string) => void;
   onBlur: (rowId: number, field: TaskField) => void;
+  /** 작업 카드 바로 아래에 붙일 내용 (2차 버전: 하자 청구 알림). 없으면 아무것도 붙이지 않는다 */
+  renderAfterRow?: (row: TaskRow) => ReactNode;
 };
 
 export default function ReportSection({
@@ -45,6 +48,7 @@ export default function ReportSection({
   onRemove,
   onChange,
   onBlur,
+  renderAfterRow,
 }: ReportSectionProps) {
   const canAdd = rows.length < MAX_TASKS_PER_SECTION;
   const canRemove = rows.length > 1;
@@ -81,8 +85,8 @@ export default function ReportSection({
       )}
 
       {!none && rows.map((row, i) => (
+        <Fragment key={row.id}>
         <TaskCard
-          key={row.id}
           index={i + 1}
           rowId={row.id}
           sectionKey={sectionKey}
@@ -95,6 +99,8 @@ export default function ReportSection({
           onBlur={(field) => onBlur(row.id, field)}
           onRemove={() => onRemove(row.id)}
         />
+        {renderAfterRow?.(row)}
+        </Fragment>
       ))}
 
       {!none && (

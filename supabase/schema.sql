@@ -164,3 +164,49 @@ $$;
 
 revoke all on function public.change_codes(jsonb) from public, anon, authenticated;
 grant execute on function public.change_codes(jsonb) to service_role;
+
+-- ═══════════════════════════════════════════════════════════════
+-- 2차 버전 (PRD-v2-warranty.md) must 1: 하자보증 대장
+-- ═══════════════════════════════════════════════════════════════
+-- 보증 1건 = 1줄. 만료일(expires_on)은 서버가 준공일 + 보증기간으로 계산해 넣는다 (lib/warranty.ts addYears).
+-- 업체는 회사명·대표 연락처만 둔다 (개인 연락처는 받지 않는다 — PRD 7장).
+create table if not exists public.warranties (
+  id               bigint generated always as identity primary key,
+  office_id        smallint not null references public.offices (id),
+  title            text     not null check (char_length(title) between 1 and 100),
+  trade            text     not null check (char_length(trade) between 1 and 40),
+  building         text     not null default '' check (char_length(building) <= 30),
+  floor            text     not null default '' check (char_length(floor) <= 30),
+  part             text     not null default '' check (char_length(part) <= 30),
+  contractor       text     not null default '' check (char_length(contractor) <= 50),
+  contractor_phone text     not null default '' check (char_length(contractor_phone) <= 20),
+  completed_on     date     not null,
+  years            smallint not null check (years between 1 and 10),
+  expires_on       date     not null check (expires_on > completed_on),
+  bond_amount      bigint   check (bond_amount >= 0),
+  bond_expires_on  date,
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now()
+);
+create index if not exists warranties_office_expires on public.warranties (office_id, expires_on);
+
+alter table public.warranties enable row level security;
+
+-- ── 2차 버전 must 2: 하자 청구 기록 ──────────────────────────────
+-- 주간 보고의 보수 작업이 보증 중인 공사와 겹칠 때, 관리소장이 고른 결과를 남긴다. 결재·승인은 하지 않고 기록만 한다.
+-- decision: claimed(청구함) / not_applicable(해당 없음) / rejected(업체가 청구 거절 → 아낀 예산 집계에서 뺀다)
+-- 같은 주·같은 작업명·같은 보증 건에는 1줄만 둔다 (다시 고르면 덮어쓴다).
+create table if not exists public.warranty_claims (
+  id           bigint generated always as identity primary key,
+  office_id    smallint not null references public.offices (id),
+  warranty_id  bigint   not null references public.warranties (id) on delete cascade,
+  week_start   date     not null check (extract(isodow from week_start) = 1),
+  task_title   text     not null check (char_length(task_title) between 1 and 50),
+  amount       bigint   check (amount >= 0),
+  decision     text     not null check (decision in ('claimed', 'not_applicable', 'rejected')),
+  decided_at   timestamptz not null default now(),
+  unique (office_id, warranty_id, week_start, task_title)
+);
+create index if not exists warranty_claims_office_week on public.warranty_claims (office_id, week_start);
+
+alter table public.warranty_claims enable row level security;

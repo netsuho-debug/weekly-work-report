@@ -7,11 +7,12 @@
 // 현재 시각을 읽기 전에 connection() 으로 "요청 때 계산"하도록 알려야 한다. (Next 문서: 08-caching.md)
 
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import LogoutButton from "@/components/LogoutButton";
-import { PageBand, PageShell } from "@/components/PageShell";
+import { BAND_BUTTON, PageBand, PageShell } from "@/components/PageShell";
 import ReportForm, { type CarryOver } from "@/components/ReportForm";
 import StatusBadge from "@/components/StatusBadge";
 import { formatAmountInput } from "@/lib/amount";
@@ -20,6 +21,8 @@ import { getOfficeById } from "@/lib/offices";
 import type { SavedReport } from "@/lib/report-api";
 import { getSessionOfficeId } from "@/lib/session";
 import type { OfficeStatusRow, TaskView } from "@/lib/status";
+import { statusOf, todayKst, type ClaimView, type WarrantyView } from "@/lib/warranty";
+import { fetchClaims, fetchWarranties } from "@/lib/warranty-db";
 import {
   addWeeks,
   DEADLINE_LABEL,
@@ -104,12 +107,33 @@ async function ReportScreen() {
     }
   }
 
+  // 2차 버전(하자보증): 보수 작업을 입력하면 보증 중인 공사와 대조해 알려 주려고, 내 청사의 만료 전 보증 건과
+  // 이번 주에 이미 남긴 청구 결정을 함께 읽는다. 읽지 못하면 알림 없이 보고 입력만 된다.
+  let warranty: { items: WarrantyView[]; claims: ClaimView[]; today: string } | null = null;
+  try {
+    const today = todayKst(now);
+    const [items, claims] = await Promise.all([fetchWarranties(office.id), fetchClaims(office.id, thisWeek)]);
+    warranty = {
+      items: items.filter((w) => statusOf(w.expiresOn, today) !== "expired"),
+      claims: claims.filter((c) => c.weekStart === thisWeek),
+      today,
+    };
+  } catch {
+    warranty = null; // 원인은 서버 로그에 남았다
+  }
+
   return (
     // 2026-11-18 디자인 4차: 다른 화면과 같은 틀(회색 바탕 + 둥근 남색 머리띠 + 흰 판).
     // 마감·상태·개인정보 안내를 머리띠 안에 한 번씩만 모았다 (예전엔 위아래로 마감 안내가 두 번, 안내 상자가 두 개였다)
     <PageShell>
       <PageBand title={`${office.name} 주간 보고`} right={<LogoutButton onDark />}>
-        <p className="mt-1.5 text-sm text-sky-200">제출 마감 매주 {DEADLINE_LABEL_LONG}</p>
+        <div className="mt-1.5 flex items-center justify-between gap-3">
+          <p className="text-sm text-sky-200">제출 마감 매주 {DEADLINE_LABEL_LONG}</p>
+          {/* 2차 버전: 하자보증 대장 (PRD-v2-warranty.md must 1) */}
+          <Link href="/warranty" className={BAND_BUTTON}>
+            하자보증
+          </Link>
+        </div>
         {/* 현재 상태 (DESIGN §1-2 "상단에 현재 상태를 표시") */}
         {status && (
           <p className="mt-2 flex flex-wrap items-center gap-2 text-sm">
@@ -146,6 +170,7 @@ async function ReportScreen() {
         weekStart={thisWeek}
         thisWeekDescription={shortRange(thisWeek)}
         nextWeekDescription={shortRange(nextWeek)}
+        warranty={warranty}
       />
     </PageShell>
   );

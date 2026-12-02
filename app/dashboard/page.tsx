@@ -156,6 +156,10 @@ async function DashboardScreen({ searchParams }: { searchParams: SearchParams })
               >
                 엑셀
               </a>
+              {/* 2차 버전: 하자보증 현황 (PRD-v2-warranty.md must 1) */}
+              <Link href="/dashboard/warranty" className={BAND_BUTTON}>
+                하자보증
+              </Link>
               {/* 접속 코드 변경 화면 (작업 14, 부서용 코드만) */}
               <Link href="/admin/codes" className={BAND_BUTTON}>
                 코드 변경
