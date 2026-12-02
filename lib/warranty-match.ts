@@ -41,6 +41,9 @@ export const TRADE_WORDS: Record<string, readonly string[]> = {
   fire_alarm: ["유도등", "비상조명", "비상방송", "비상경보", "피난"],
   elec_building: ["전기", "조명", "배선", "분전반", "콘센트", "등기구", "LED", "누전"],
   elec_substation: ["변전", "수변전", "변압기", "수전"],
+  // "모듈"은 LED 모듈 등에도 쓰여 넣지 않는다
+  elec_power_gen: ["태양광", "발전", "인버터", "접속반"],
+  elec_power_gen_structure: ["태양광", "발전", "구조물", "가대"],
   elec_etc: ["전기"],
   telecom_building: ["통신", "CCTV", "방송", "네트워크", "전화"],
   telecom_major: ["통신", "케이블", "교환기"],

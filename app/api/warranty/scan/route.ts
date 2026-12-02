@@ -74,7 +74,10 @@ const FIELDS = {
   contractor_phone: "시공업체 대표 전화번호 (회사 번호만, 휴대폰 번호는 넣지 않는다)",
   period_start: "하자담보책임(보증) 기간 시작일 YYYY-MM-DD. 없으면 준공일",
   period_end: "하자담보책임(보증) 기간 종료일 YYYY-MM-DD",
-  bond_amount: "보증금액(원) 숫자만",
+  bond_amount:
+    "보증증권이 보증하는 금액(원) 숫자만. 서울보증 증권이면 '보험가입금액' 칸, 그 밖에는 '보증금액' 칸의 값. " +
+    "'주계약 내용'의 계약금액·보험료는 보증금액이 아니므로 넣지 않는다",
+  bond_label: "bond_amount 를 읽어 온 칸의 이름(표의 왼쪽 제목) 그대로. 모르면 빈 글자",
   bond_expires_on: "보증증권(보험) 기간 종료일 YYYY-MM-DD",
 } as const;
 
@@ -237,7 +240,12 @@ export async function POST(request: Request) {
     if (end && computed !== end) notes.push(`보증서의 보증 종료일은 ${end}입니다. 화면의 만료일(${computed})과 다르니 확인해 주세요.`);
   }
   else if (start && end) notes.push(`보증기간을 년 단위로 맞추지 못했습니다 (${start} ~ ${end}). 직접 입력해 주세요.`);
-  if (bond && Number.isSafeInteger(Number(bond))) fields.bondAmount = Number(bond).toLocaleString("en-US");
+  // 보증금액은 "보험가입금액·보증금액" 칸에서 읽은 것만 받는다. 주계약의 "계약금액"·"보험료"를 잘못 가져오는 일이 있었다 (2026-12-03, 서울보증 증권)
+  const bondFromField = /가입금액|보증금액|보증금/.test(ai.bond_label) && !/계약금액|보험료/.test(ai.bond_label);
+  if (bond && Number.isSafeInteger(Number(bond))) {
+    if (bondFromField) fields.bondAmount = Number(bond).toLocaleString("en-US");
+    else notes.push("보증금액을 보증서의 보험가입금액(보증금액) 칸에서 찾지 못했습니다. 직접 입력해 주세요.");
+  }
   const bondEnd = toDate(ai.bond_expires_on);
   if (bondEnd) fields.bondExpiresOn = bondEnd;
 

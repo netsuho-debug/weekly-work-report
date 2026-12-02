@@ -48,6 +48,9 @@ export const TRADES: readonly Trade[] = [
   { code: "fire_alarm", group: "소방", label: "비상경보·비상방송·피난기구·유도등·비상조명", law: FIRE, years: 2 },
   { code: "elec_building", group: "전기", label: "건축물 전기설비", law: ELEC, years: 1 },
   { code: "elec_substation", group: "전기", label: "변전설비", law: ELEC, years: 3 },
+  // 발전설비(태양광 발전장치 등): PRD 9장 전기 표. 2026-12-03 태양광 보증서(3년)가 "건축물 전기설비(1년)"로 잘못 잡혀 추가
+  { code: "elec_power_gen", group: "전기", label: "발전설비(태양광 등) — 철근콘크리트·철골구조부 외", law: ELEC, years: 3 },
+  { code: "elec_power_gen_structure", group: "전기", label: "발전설비 — 철근콘크리트·철골구조부", law: ELEC, years: 7 },
   { code: "elec_etc", group: "전기", label: "그 밖의 전기설비", law: ELEC, years: 1 },
   { code: "telecom_building", group: "정보통신", label: "구내 통신·방송·CCTV 등", law: TELE, years: 1 },
   { code: "telecom_major", group: "정보통신", label: "사업용 케이블·관로·철탑·교환기 등", law: TELE, years: 3 },
