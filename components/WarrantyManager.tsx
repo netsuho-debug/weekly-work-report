@@ -13,6 +13,7 @@ import {
   getTrade,
   isValidDate,
   locationText,
+  SCAN_MAX_BYTES,
   sortByExpiry,
   toInput,
   TRADE_GROUPS,
@@ -99,11 +100,8 @@ export default function WarrantyManager({ items, today, prefill = null }: { item
   // 서버는 AI 로 읽기만 하고 저장하지 않는다.
   const [scanning, setScanning] = useState(false);
   const [scanNotes, setScanNotes] = useState<string[]>([]);
-  /** 카메라로 바로 찍기 (휴대폰에서 카메라가 열린다) */
-  const cameraRef = useRef<HTMLInputElement>(null);
-  /** 갤러리·컴퓨터에서 사진이나 PDF 파일 고르기 */
+  /** 사진이나 PDF 파일 고르기. 휴대폰에서는 이 창에 "사진 찍기"가 함께 나와 카메라 버튼을 따로 두지 않는다 (2026-12-03 사용자 요청) */
   const fileRef = useRef<HTMLInputElement>(null);
-  const SCAN_MAX_BYTES = 4 * 1024 * 1024;
 
   async function shrink(file: File): Promise<Blob> {
     try {
@@ -161,7 +159,6 @@ export default function WarrantyManager({ items, today, prefill = null }: { item
       setScanning(false);
       // 같은 파일을 다시 골라도 읽히도록 비운다
       if (fileRef.current) fileRef.current.value = "";
-      if (cameraRef.current) cameraRef.current.value = "";
     }
   }
 
@@ -288,20 +285,7 @@ export default function WarrantyManager({ items, today, prefill = null }: { item
         </p>
       )}
 
-      {/* 보증서 고르기: ① 카메라로 찍기(휴대폰에서 카메라가 바로 열림) ② 사진·PDF 파일 고르기. 화면에는 숨기고 버튼으로 연다 */}
-      <input
-        ref={cameraRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        className="hidden"
-        aria-hidden="true"
-        tabIndex={-1}
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) void scanFile(file);
-        }}
-      />
+      {/* 보증서 고르기: 사진·PDF 파일 (휴대폰에서는 사진 찍기도 이 창에서 고른다). 화면에는 숨기고 버튼으로 연다 */}
       <input
         ref={fileRef}
         type="file"
@@ -317,24 +301,14 @@ export default function WarrantyManager({ items, today, prefill = null }: { item
 
       {editing === null ? (
         <div className="space-y-2">
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => cameraRef.current?.click()}
-              disabled={scanning}
-              className="rounded-lg bg-brand px-3 py-3 text-base font-semibold text-white hover:bg-brand-dark disabled:cursor-wait disabled:opacity-60"
-            >
-              {scanning ? "읽는 중..." : "📷 보증서 사진 찍기"}
-            </button>
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              disabled={scanning}
-              className="rounded-lg bg-brand px-3 py-3 text-base font-semibold text-white hover:bg-brand-dark disabled:cursor-wait disabled:opacity-60"
-            >
-              {scanning ? "읽는 중..." : "📄 파일 선택 (사진·PDF)"}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            disabled={scanning}
+            className="w-full rounded-lg bg-brand px-3 py-3 text-base font-semibold text-white hover:bg-brand-dark disabled:cursor-wait disabled:opacity-60"
+          >
+            {scanning ? "읽는 중..." : "📄 보증서 파일 선택 (사진·PDF)"}
+          </button>
           <button
             type="button"
             onClick={() => open({ kind: "new" }, EMPTY_INPUT)}
@@ -343,7 +317,7 @@ export default function WarrantyManager({ items, today, prefill = null }: { item
             + 직접 입력
           </button>
           <p className="text-xs text-zinc-500">
-            보증서(하자보수보증증권)를 사진으로 찍거나 사진·PDF 파일로 올리면 AI 가 공사명·공종·기간·업체·보증금을 읽어 칸을 채웁니다.
+            보증서(하자보수보증증권)를 사진·PDF 파일로 올리면 AI 가 공사명·공종·기간·업체·보증금을 읽어 칸을 채웁니다. 휴대폰에서는 파일 선택 창에서 바로 사진을 찍을 수도 있습니다.
             파일은 읽는 데만 쓰고 저장하지 않습니다. (PDF 는 4MB 까지)
           </p>
         </div>
@@ -352,24 +326,14 @@ export default function WarrantyManager({ items, today, prefill = null }: { item
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-base font-bold sm:text-lg">{editing.kind === "new" ? "보증 건 등록" : "보증 건 고치기"}</h2>
             {editing.kind === "new" && (
-              <span className="flex shrink-0 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => cameraRef.current?.click()}
-                  disabled={scanning}
-                  className="rounded-md border border-zinc-300 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
-                >
-                  {scanning ? "읽는 중..." : "📷 사진"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fileRef.current?.click()}
-                  disabled={scanning}
-                  className="rounded-md border border-zinc-300 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
-                >
-                  📄 파일·PDF
-                </button>
-              </span>
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                disabled={scanning}
+                className="shrink-0 rounded-md border border-zinc-300 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+              >
+                {scanning ? "읽는 중..." : "📄 보증서 파일"}
+              </button>
             )}
           </div>
           {scanNotes.length > 0 && (

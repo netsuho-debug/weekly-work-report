@@ -9,8 +9,7 @@
 //  3) 입력 검사와 만료일 계산은 화면과 같은 lib/warranty.ts 규칙을 쓴다.
 
 import { z } from "zod";
-import { rejectUntrusted } from "@/lib/request-guard";
-import { getSessionOfficeId } from "@/lib/session";
+import { beginOfficeJson as begin } from "@/lib/office-request";
 import { validateWarranty, type WarrantyResponse } from "@/lib/warranty";
 import { deleteWarranty, insertWarranty, updateWarranty } from "@/lib/warranty-db";
 
@@ -32,21 +31,6 @@ const inputShape = z.object({
   bondExpiresOn: z.string(),
 });
 const idShape = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
-
-/** 공통 앞부분: 출처 확인 → 청사 확인 → 본문 읽기 */
-async function begin(request: Request): Promise<{ officeId: number; json: unknown } | Response> {
-  const untrusted = rejectUntrusted(request, { json: true });
-  if (untrusted) return untrusted;
-  const officeId = await getSessionOfficeId();
-  if (officeId === null) {
-    return reply({ ok: false, code: "unauthorized", message: "사업장 접속 코드로 다시 입장해 주세요." }, 401);
-  }
-  try {
-    return { officeId, json: await request.json() };
-  } catch {
-    return reply({ ok: false, code: "invalid", message: "보낸 내용을 읽을 수 없습니다." }, 400);
-  }
-}
 
 const shapeError = () => reply({ ok: false, code: "invalid", message: "보낸 내용의 모양이 올바르지 않습니다." }, 400);
 const serverError = () => reply({ ok: false, code: "server_error", message: "저장하지 못했습니다. 잠시 후 다시 시도해 주세요." }, 500);

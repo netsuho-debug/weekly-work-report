@@ -2,12 +2,11 @@
 // GET /api/warranty/export            → 13곳 하자보증 현황 (보증 1건당 1행, 만료가 가까운 순)
 // GET /api/warranty/export?template=1 → 일괄 등록 양식
 
+import { XLSX_TYPE } from "@/lib/excel";
 import { isDeptSession } from "@/lib/session";
 import { sortByExpiry, todayKst } from "@/lib/warranty";
 import { fetchWarranties } from "@/lib/warranty-db";
 import { buildImportTemplate, buildWarrantyWorkbook } from "@/lib/warranty-excel";
-
-const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 function file(buffer: Buffer, asciiName: string, koreanName: string) {
   return new Response(new Uint8Array(buffer), {

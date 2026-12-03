@@ -9,9 +9,8 @@
 
 import { z } from "zod";
 import { amountTextToNumber } from "@/lib/amount";
-import { rejectUntrusted } from "@/lib/request-guard";
+import { beginOfficeJson as begin } from "@/lib/office-request";
 import { TITLE_MAX } from "@/lib/schema";
-import { getSessionOfficeId } from "@/lib/session";
 import type { ClaimResponse } from "@/lib/warranty";
 import { updateClaimDecision, upsertClaim } from "@/lib/warranty-db";
 import { getWeekStart } from "@/lib/week";
@@ -31,18 +30,6 @@ const postBody = z.object({
 });
 
 const putBody = z.object({ id, decision: z.enum(["claimed", "not_applicable", "rejected"]) });
-
-async function begin(request: Request): Promise<{ officeId: number; json: unknown } | Response> {
-  const untrusted = rejectUntrusted(request, { json: true });
-  if (untrusted) return untrusted;
-  const officeId = await getSessionOfficeId();
-  if (officeId === null) return reply({ ok: false, code: "unauthorized", message: "사업장 접속 코드로 다시 입장해 주세요." }, 401);
-  try {
-    return { officeId, json: await request.json() };
-  } catch {
-    return reply({ ok: false, code: "invalid", message: "보낸 내용을 읽을 수 없습니다." }, 400);
-  }
-}
 
 const shapeError = () => reply({ ok: false, code: "invalid", message: "보낸 내용의 모양이 올바르지 않습니다." }, 400);
 const serverError = () => reply({ ok: false, code: "server_error", message: "기록하지 못했습니다. 잠시 후 다시 시도해 주세요." }, 500);

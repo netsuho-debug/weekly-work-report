@@ -3,6 +3,7 @@
 
 import "server-only";
 import ExcelJS from "exceljs";
+import { WON_FORMAT } from "./excel";
 import { OFFICES, getOfficeById } from "./offices";
 import {
   daysUntil,
@@ -15,8 +16,6 @@ import {
   type WarrantyInput,
   type WarrantyView,
 } from "./warranty";
-
-const WON_FORMAT = '#,##0"원"';
 
 /** 일괄 등록 양식의 열 (순서 고정). * 는 반드시 채울 칸 */
 export const IMPORT_HEADERS = [

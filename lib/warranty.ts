@@ -5,6 +5,7 @@
 // 2차 자료로만 확인한 공종(전기·정보통신)은 이름 옆에 표시하지 않고, PRD 표에서 원문 대조가 필요하다고 적어 두었다.
 
 import { z } from "zod";
+import { formatNumberWithComma } from "./amount";
 
 /** 공종 1개: 화면에 보이는 이름, 근거 법령, 기본 보증기간(년). 기간이 null 이면 직접 입력 */
 export type Trade = {
@@ -63,6 +64,17 @@ export const TRADE_CODES = TRADES.map((t) => t.code) as [string, ...string[]];
 export function getTrade(code: string): Trade | undefined {
   return TRADE_BY_CODE.get(code);
 }
+
+/** AI 가 고를 수 있는 공종 코드 ("기타"는 사람이 직접 고른다). 보증서 읽기·공종 추정이 함께 쓴다 */
+export const AI_TRADE_CODES: readonly string[] = TRADES.filter((t) => t.code !== "other").map((t) => t.code);
+
+/** AI 에게 보여 줄 공종 목록 글 ("코드: 묶음 - 이름" 한 줄씩) */
+export const AI_TRADE_LIST: string = TRADES.filter((t) => t.code !== "other")
+  .map((t) => `${t.code}: ${t.group} - ${t.label}`)
+  .join("\n");
+
+/** 보증서 사진·PDF 올리기 크기 한도 (화면과 서버가 같은 값을 쓴다. Vercel 요청 한도 4.5MB 안) */
+export const SCAN_MAX_BYTES = 4 * 1024 * 1024;
 
 /** 공종 묶음 순서 (선택 상자에서 묶어 보여 준다) */
 export const TRADE_GROUPS: readonly string[] = [...new Set(TRADES.map((t) => t.group))];
@@ -296,7 +308,7 @@ export function toInput(w: WarrantyView): WarrantyInput {
     contractorPhone: w.contractorPhone,
     completedOn: w.completedOn,
     years: String(w.years),
-    bondAmount: w.bondAmount === null ? "" : w.bondAmount.toLocaleString("en-US"),
+    bondAmount: w.bondAmount === null ? "" : formatNumberWithComma(w.bondAmount),
     bondExpiresOn: w.bondExpiresOn ?? "",
   };
 }

@@ -6,8 +6,11 @@ import ExcelJS from "exceljs";
 import { EXPORT_HEADERS, buildExportRows } from "./export-rows";
 import type { OfficeStatusRow } from "./status";
 
-/** 금액 칸 표시 모양: 1500000 → 1,500,000원 (칸에는 숫자가 들어 있어 엑셀에서 합계 계산도 된다) */
-const WON_FORMAT = '#,##0"원"';
+/** 금액 칸 표시 모양: 1500000 → 1,500,000원 (칸에는 숫자가 들어 있어 엑셀에서 합계 계산도 된다). 하자보증 엑셀도 함께 쓴다 */
+export const WON_FORMAT = '#,##0"원"';
+
+/** 엑셀 파일(.xlsx) 내려받기 응답의 Content-Type */
+export const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 /** 그 주의 현황을 엑셀 파일(.xlsx) 내용으로 만든다 */
 export async function buildWeeklyWorkbook(

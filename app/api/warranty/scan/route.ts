@@ -11,15 +11,27 @@
 //  - 대표자 이름·주민등록번호 같은 개인정보는 읽어 오지 않는다 (요청하는 칸이 없다).
 
 import { z } from "zod";
+import { formatNumberWithComma } from "@/lib/amount";
+import { askOpenAiJson, hasOpenAiKey } from "@/lib/openai";
+import { createRateLimiter } from "@/lib/rate-limit";
 import { rejectUntrusted } from "@/lib/request-guard";
 import { getSessionOfficeId } from "@/lib/session";
-import { addYears, CONTRACTOR_MAX, getTrade, isValidDate, TITLE_MAX, TRADES, type WarrantyInput } from "@/lib/warranty";
+import {
+  addYears,
+  AI_TRADE_CODES,
+  AI_TRADE_LIST,
+  CONTRACTOR_MAX,
+  getTrade,
+  isValidDate,
+  SCAN_MAX_BYTES,
+  TITLE_MAX,
+  type WarrantyInput,
+} from "@/lib/warranty";
 
+const TAG = "[POST /api/warranty/scan]";
 // 보증서 읽기는 정확도·지시문 무시가 중요해 gpt-5.4 를 쓴다 (호출이 드물어 비용 부담이 작다).
 // 2026-12-02 확인: 글자 없이 그림만 든 스캔 PDF 를 gpt-4.1 은 엉뚱한 값으로 지어냈고, gpt-5.4 는 정확히 읽었다.
 const MODEL = "gpt-5.4";
-/** 사진은 화면에서 줄여서 보내므로 보통 0.5MB 안팎이다. PDF 는 그대로 온다. Vercel 요청 한도(4.5MB) 안으로 막는다 */
-const MAX_BYTES = 4 * 1024 * 1024;
 
 type Kind = "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "application/pdf";
 
@@ -45,21 +57,8 @@ function reply(body: ScanResponse, status: number) {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-/** 청사별 호출 제한 (10분에 10번). 먼저 기록한 뒤 판단한다 (CLAUDE.md 3장) */
-const WINDOW_MS = 10 * 60_000;
-const LIMIT = 10;
-const calls = new Map<number, number[]>();
-function allow(officeId: number): boolean {
-  const now = Date.now();
-  const recent = [...(calls.get(officeId) ?? []).filter((t) => now - t < WINDOW_MS), now];
-  calls.set(officeId, recent);
-  return recent.length <= LIMIT;
-}
-
-const TRADE_CODES = TRADES.filter((t) => t.code !== "other").map((t) => t.code);
-const TRADE_LIST = TRADES.filter((t) => t.code !== "other")
-  .map((t) => `${t.code}: ${t.group} - ${t.label}`)
-  .join("\n");
+/** 청사별 호출 제한 (10분에 10번) */
+const allow = createRateLimiter(10 * 60_000, 10);
 
 /** AI 가 채울 칸. 모르면 빈 글자("")로 답하게 한다 */
 const FIELDS = {
@@ -90,15 +89,20 @@ async function readDocument(kind: Kind, base64: string): Promise<z.infer<typeof 
     kind === "application/pdf"
       ? { type: "file", file: { filename: "warranty.pdf", file_data: dataUrl } }
       : { type: "image_url", image_url: { url: dataUrl, detail: "high" } };
-  const key = process.env.OPENAI_API_KEY;
-  if (!key) return null;
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    signal: AbortSignal.timeout(40_000),
-    body: JSON.stringify({
-      model: MODEL, // gpt-5 계열은 temperature 를 바꿀 수 없어 넣지 않는다
-      messages: [
+  const answer = await askOpenAiJson({
+    tag: TAG,
+    model: MODEL, // gpt-5 계열은 temperature 를 바꿀 수 없어 넣지 않는다
+    timeoutMs: 40_000,
+    schemaName: "warranty_scan",
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      properties: Object.fromEntries(
+        Object.keys(FIELDS).map((k) => [k, k === "trade" ? { type: "string", enum: [...AI_TRADE_CODES, "unknown"] } : { type: "string" }]),
+      ),
+      required: Object.keys(FIELDS),
+    },
+    messages: [
         {
           role: "system",
           content:
@@ -113,7 +117,7 @@ async function readDocument(kind: Kind, base64: string): Promise<z.infer<typeof 
               .map(([k, v]) => `- ${k}: ${v}`)
               .join("\n") +
             "\n공종 코드는 아래 중 하나, 알 수 없으면 unknown:\n" +
-            TRADE_LIST,
+            AI_TRADE_LIST,
         },
         {
           role: "user",
@@ -123,31 +127,8 @@ async function readDocument(kind: Kind, base64: string): Promise<z.infer<typeof 
           ],
         },
       ],
-      response_format: {
-        type: "json_schema",
-        json_schema: {
-          name: "warranty_scan",
-          strict: true,
-          schema: {
-            type: "object",
-            additionalProperties: false,
-            properties: Object.fromEntries(
-              Object.keys(FIELDS).map((k) => [k, k === "trade" ? { type: "string", enum: [...TRADE_CODES, "unknown"] } : { type: "string" }]),
-            ),
-            required: Object.keys(FIELDS),
-          },
-        },
-      },
-    }),
   });
-  if (!res.ok) {
-    // 원인을 알 수 있게 OpenAI 오류 종류(코드)만 남긴다 (보증서 내용·키는 남기지 않음)
-    const err = (await res.json().catch(() => null)) as { error?: { code?: string; type?: string } } | null;
-    console.error("[POST /api/warranty/scan] AI 응답 오류:", res.status, err?.error?.code ?? err?.error?.type ?? "");
-    return null;
-  }
-  const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-  const parsed = aiSchema.safeParse(JSON.parse(data.choices?.[0]?.message?.content ?? "{}"));
+  const parsed = aiSchema.safeParse(answer);
   return parsed.success ? parsed.data : null;
 }
 
@@ -178,12 +159,12 @@ export async function POST(request: Request) {
     return reply({ ok: false, code: "invalid", message: "사진이나 PDF 파일을 올려 주세요." }, 400);
   }
   // 배포 환경에 AI 키가 없으면 사진 탓처럼 보이는 안내 대신 설정 문제임을 알린다 (2026-12-03: Vercel 환경 변수 누락으로 모든 업로드 실패)
-  if (!process.env.OPENAI_API_KEY) {
-    console.error("[POST /api/warranty/scan] OPENAI_API_KEY 가 설정되지 않았습니다 (Vercel 환경 변수 확인).");
+  if (!hasOpenAiKey()) {
+    console.error(`${TAG} OPENAI_API_KEY 가 설정되지 않았습니다 (Vercel 환경 변수 확인).`);
     return reply({ ok: false, code: "not_configured", message: "보증서 자동 읽기가 아직 설정되지 않았습니다. 담당 부서에 알려 주시고, 지금은 [직접 입력]으로 등록해 주세요." }, 503);
   }
   const tooLarge = () => reply({ ok: false, code: "too_large", message: "파일이 너무 큽니다 (4MB까지). PDF 는 보증서 쪽만 따로 저장해 올려 주세요." }, 413);
-  if (Number(request.headers.get("content-length") ?? 0) > MAX_BYTES + 64 * 1024) return tooLarge();
+  if (Number(request.headers.get("content-length") ?? 0) > SCAN_MAX_BYTES + 64 * 1024) return tooLarge();
   if (!allow(officeId)) return reply({ ok: false, code: "too_many", message: "잠시 뒤 다시 시도해 주세요." }, 429);
 
   let upload: File;
@@ -194,7 +175,7 @@ export async function POST(request: Request) {
   } catch {
     return reply({ ok: false, code: "invalid", message: "올린 파일을 읽을 수 없습니다." }, 400);
   }
-  if (upload.size > MAX_BYTES) return tooLarge();
+  if (upload.size > SCAN_MAX_BYTES) return tooLarge();
 
   // 파일은 이 요청 안에서만 메모리에 두고 AI 로 보낸 뒤 버린다 (저장하지 않음)
   const bytes = new Uint8Array(await upload.arrayBuffer());
@@ -202,12 +183,7 @@ export async function POST(request: Request) {
   if (!kind) {
     return reply({ ok: false, code: "invalid", message: "JPG·PNG·WEBP·GIF 사진이나 PDF 파일만 읽을 수 있습니다. (아이폰 HEIC 사진은 JPG 로 바꿔 올려 주세요)" }, 400);
   }
-  let ai: z.infer<typeof aiSchema> | null = null;
-  try {
-    ai = await readDocument(kind, Buffer.from(bytes).toString("base64"));
-  } catch (error) {
-    console.error("[POST /api/warranty/scan] AI 호출 실패:", error instanceof Error ? error.name : "unknown");
-  }
+  const ai = await readDocument(kind, Buffer.from(bytes).toString("base64"));
   if (!ai) {
     return reply({ ok: false, code: "ai_failed", message: "보증서를 읽지 못했습니다. 사진이면 밝은 곳에서 보증서 전체가 보이게 다시 찍고, PDF 면 보증서가 들어 있는 파일인지 확인해 주세요." }, 502);
   }
@@ -250,7 +226,7 @@ export async function POST(request: Request) {
   // 보증금액은 "보험가입금액·보증금액" 칸에서 읽은 것만 받는다. 주계약의 "계약금액"·"보험료"를 잘못 가져오는 일이 있었다 (2026-12-03, 서울보증 증권)
   const bondFromField = /가입금액|보증금액|보증금/.test(ai.bond_label) && !/계약금액|보험료/.test(ai.bond_label);
   if (bond && Number.isSafeInteger(Number(bond))) {
-    if (bondFromField) fields.bondAmount = Number(bond).toLocaleString("en-US");
+    if (bondFromField) fields.bondAmount = formatNumberWithComma(Number(bond));
     else notes.push("보증금액을 보증서의 보험가입금액(보증금액) 칸에서 찾지 못했습니다. 직접 입력해 주세요.");
   }
   const bondEnd = toDate(ai.bond_expires_on);

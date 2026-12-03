@@ -5,11 +5,9 @@
 // 주차는 현황판과 같은 규칙(resolveWeekParam)으로 정리한다: 틀리거나 미래면 이번 주.
 
 import { fetchStatusRows } from "@/lib/dashboard";
-import { buildWeeklyWorkbook } from "@/lib/excel";
+import { buildWeeklyWorkbook, XLSX_TYPE } from "@/lib/excel";
 import { isDeptSession } from "@/lib/session";
 import { getWeekStart, resolveWeekParam } from "@/lib/week";
-
-const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 export async function GET(request: Request) {
   if (!(await isDeptSession())) {
