@@ -28,6 +28,8 @@ import type { ClaimResponse, ClaimView, WarrantyView } from "@/lib/warranty";
 import { isCompletionTask } from "@/lib/warranty-match";
 import Link from "next/link";
 import WarrantyHint, { type DecideFn } from "./WarrantyHint";
+import VoiceInput from "./VoiceInput";
+import type { VoiceSections } from "@/lib/voice";
 
 type SectionKey = "this" | "next";
 
@@ -433,6 +435,31 @@ function ReportFormInner({
       ),
   });
 
+  /**
+   * 음성 입력 [입력 칸에 넣기]: 정리된 작업을 각 구역의 기존 작업 뒤에 추가한다 (기존 내용은 지우지 않음).
+   * 아무것도 안 적힌 빈 행은 채워 넣는 자리로 보고 치운다. 구역당 20건을 넘는 것은 넣지 않는다.
+   * 작업이 들어가는 구역은 "작업 없음" 체크를 푼다.
+   */
+  function applyVoice(sections: VoiceSections): { added: number; dropped: number } {
+    let added = 0;
+    let dropped = 0;
+    const merge = (s: SectionState, tasks: VoiceSections["this"]): SectionState => {
+      const kept = s.rows.filter((r) => Object.values(r.values).some((v) => v.trim() !== ""));
+      const take = tasks.slice(0, Math.max(0, MAX_TASKS_PER_SECTION - kept.length));
+      added += take.length;
+      dropped += tasks.length - take.length;
+      if (take.length === 0) return s;
+      return {
+        rows: [...kept, ...take.map((values, i) => ({ id: s.nextRowId + i, values, touched: {} }))],
+        nextRowId: s.nextRowId + take.length,
+        none: false,
+      };
+    };
+    afterEdit();
+    setState({ ...state, this: merge(state.this, sections.this), next: merge(state.next, sections.next), draftSuspended: false });
+    return { added, dropped };
+  }
+
   /** 지금 입력된 모든 작업에서 오류가 있는 칸을 순서대로 모은다 */
   function collectInvalid(): { key: SectionKey; rowId: number; field: TaskField }[] {
     const found: { key: SectionKey; rowId: number; field: TaskField }[] = [];
@@ -600,6 +627,8 @@ function ReportFormInner({
           </button>
         </div>
       )}
+
+      <VoiceInput onApply={applyVoice} />
 
       <ReportSection
         sectionKey="this"
