@@ -42,7 +42,20 @@ export function isValidOfficeId(id: unknown): id is number {
   return Number.isInteger(id) && (id as number) >= 1 && (id as number) <= OFFICE_COUNT;
 }
 
-/** 번호로 청사를 찾는다. 없는 번호면 undefined */
+/** 번호로 청사를 찾는다. 없는 번호면 undefined (테스트청사는 찾지 않는다 — 현황판·엑셀용) */
 export function getOfficeById(id: number): Office | undefined {
   return isValidOfficeId(id) ? OFFICES[id - 1] : undefined;
+}
+
+/**
+ * 테스트청사 (2026-12-03 사용자 요청: 실제 휴대폰·PC 에서 기능을 시험해 볼 사업장).
+ * 13곳 목록(OFFICES)에는 넣지 않아서 업무 보고 현황·합계·엑셀·하자보증 현황에는 나오지 않는다.
+ * 테스트청사 접속 코드로 입장하면 보고 입력·하자보증 화면을 실제 사업장과 똑같이 쓸 수 있다.
+ * 번호 99 는 실제 사업장 번호(1~13)와 겹치지 않게 떨어뜨려 둔 값이다.
+ */
+export const TEST_OFFICE: Office = Object.freeze({ id: 99, name: "테스트청사" });
+
+/** 입장한 사업장 찾기: 13곳 + 테스트청사. 관리소장 화면(보고 입력·하자보증)에서만 쓴다 */
+export function getSignedInOffice(id: number): Office | undefined {
+  return id === TEST_OFFICE.id ? TEST_OFFICE : getOfficeById(id);
 }

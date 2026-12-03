@@ -21,6 +21,11 @@ insert into public.offices (id, name) values
   (13, '태안정책연수원')
 on conflict (id) do update set name = excluded.name;
 
+-- 테스트청사 99번 (2026-12-03): 실제 휴대폰·PC 시험용. 현황판·엑셀(13곳 목록)에는 나오지 않는다 (lib/offices.ts TEST_OFFICE).
+-- 행과 접속 코드는 scripts/add-test-office.mjs 가 만든다.
+alter table public.offices drop constraint if exists offices_id_check;
+alter table public.offices add constraint offices_id_check check (id between 1 and 13 or id = 99);
+
 -- ── 주간 보고 (한 청사·한 주에 1건) ────────────────────────────
 create table if not exists public.reports (
   id             bigint generated always as identity primary key,

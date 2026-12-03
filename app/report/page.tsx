@@ -17,7 +17,7 @@ import ReportForm, { type CarryOver } from "@/components/ReportForm";
 import StatusBadge from "@/components/StatusBadge";
 import { formatAmountInput } from "@/lib/amount";
 import { fetchOfficeStatus } from "@/lib/dashboard";
-import { getOfficeById } from "@/lib/offices";
+import { getSignedInOffice } from "@/lib/offices";
 import type { SavedReport } from "@/lib/report-api";
 import { getSessionOfficeId } from "@/lib/session";
 import type { OfficeStatusRow, TaskView } from "@/lib/status";
@@ -73,7 +73,7 @@ async function ReportScreen() {
 
   // 내 청사는 접속 코드가 정한다 (쿠키에서만 읽음). 사업장 코드로 입장한 사람이 아니면 입장 화면으로 보낸다.
   // (부서용 코드로 들어온 사람은 입장 화면이 현황판으로 다시 보내 준다)
-  const office = getOfficeById((await getSessionOfficeId()) ?? 0);
+  const office = getSignedInOffice((await getSessionOfficeId()) ?? 0); // 테스트청사 포함
   if (!office) redirect("/");
 
   const now = new Date();

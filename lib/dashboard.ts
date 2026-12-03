@@ -4,7 +4,7 @@
 
 import "server-only";
 import { getDb } from "./db";
-import { getOfficeById, OFFICES } from "./offices";
+import { getSignedInOffice, OFFICES } from "./offices";
 import { buildStatusRows, type OfficeStatusRow, type ReportSummary } from "./status";
 
 const REPORT_COLUMNS =
@@ -32,7 +32,7 @@ export async function fetchStatusRows(weekStart: string): Promise<OfficeStatusRo
 
 /** 청사 한 곳의 그 주 보고 (없으면 상태가 "미제출"인 줄) */
 export async function fetchOfficeStatus(officeId: number, weekStart: string): Promise<OfficeStatusRow> {
-  const office = getOfficeById(officeId);
+  const office = getSignedInOffice(officeId); // 보고 입력 화면용: 테스트청사 포함
   if (!office) throw new Error("없는 청사 번호입니다.");
   return buildStatusRows([office], await fetchReports(weekStart, officeId), weekStart, new Date())[0];
 }

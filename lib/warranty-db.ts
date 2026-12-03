@@ -3,6 +3,7 @@
 
 import "server-only";
 import { getDb } from "./db";
+import { TEST_OFFICE } from "./offices";
 import type { ClaimDecision, ClaimView, ValidWarranty, WarrantyView } from "./warranty";
 
 const COLUMNS =
@@ -64,7 +65,8 @@ function toRow(v: ValidWarranty) {
 /** 보증 목록을 읽는다. officeId 가 null 이면 13곳 전체 (부서용) */
 export async function fetchWarranties(officeId: number | null): Promise<WarrantyView[]> {
   let query = getDb().from("warranties").select(COLUMNS).order("expires_on", { ascending: true }).limit(2000);
-  if (officeId !== null) query = query.eq("office_id", officeId);
+  // 부서용(13곳 전체)에는 테스트청사 자료를 섞지 않는다
+  query = officeId !== null ? query.eq("office_id", officeId) : query.neq("office_id", TEST_OFFICE.id);
   const { data, error } = await query;
   if (error) {
     console.error("[warranty] 목록 읽기 실패:", error.code);
@@ -146,7 +148,7 @@ export async function fetchClaims(officeId: number | null, since: string): Promi
     .gte("week_start", since)
     .order("week_start", { ascending: false })
     .limit(5000);
-  if (officeId !== null) query = query.eq("office_id", officeId);
+  query = officeId !== null ? query.eq("office_id", officeId) : query.neq("office_id", TEST_OFFICE.id);
   const { data, error } = await query;
   if (error) {
     console.error("[warranty] 청구 기록 읽기 실패:", error.code);

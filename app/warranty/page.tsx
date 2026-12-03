@@ -13,7 +13,7 @@ import ClaimHistory from "@/components/ClaimHistory";
 import { BAND_BUTTON, PageBand, PageShell } from "@/components/PageShell";
 import WarrantyManager from "@/components/WarrantyManager";
 import { formatWon } from "@/lib/amount";
-import { getOfficeById } from "@/lib/offices";
+import { getSignedInOffice } from "@/lib/offices";
 import { TITLE_MAX as TASK_TITLE_MAX, CONTENT_MAX } from "@/lib/schema";
 import { getSessionOfficeId } from "@/lib/session";
 import { savedBudget, statusOf, todayKst, type ClaimView, type WarrantyView } from "@/lib/warranty";
@@ -28,7 +28,7 @@ const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v
 
 async function WarrantyScreen({ searchParams }: { searchParams: SearchParams }) {
   await connection();
-  const office = getOfficeById((await getSessionOfficeId()) ?? 0);
+  const office = getSignedInOffice((await getSessionOfficeId()) ?? 0); // 테스트청사 포함
   if (!office) redirect("/");
 
   // 주간 보고에서 넘어온 작업 (주소 값은 믿지 않고 길이만 잘라 입력 칸의 처음 값으로만 쓴다)
