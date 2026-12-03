@@ -39,7 +39,7 @@ export const maxDuration = 60;
 
 type ScanResponse =
   | { ok: true; fields: Partial<WarrantyInput>; notes: string[] }
-  | { ok: false; code: "unauthorized" | "invalid" | "too_many" | "too_large" | "ai_failed" | "forbidden"; message: string };
+  | { ok: false; code: "unauthorized" | "invalid" | "too_many" | "too_large" | "ai_failed" | "not_configured" | "forbidden"; message: string };
 
 function reply(body: ScanResponse, status: number) {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -141,7 +141,9 @@ async function readDocument(kind: Kind, base64: string): Promise<z.infer<typeof 
     }),
   });
   if (!res.ok) {
-    console.error("[POST /api/warranty/scan] AI 응답 오류:", res.status);
+    // 원인을 알 수 있게 OpenAI 오류 종류(코드)만 남긴다 (보증서 내용·키는 남기지 않음)
+    const err = (await res.json().catch(() => null)) as { error?: { code?: string; type?: string } } | null;
+    console.error("[POST /api/warranty/scan] AI 응답 오류:", res.status, err?.error?.code ?? err?.error?.type ?? "");
     return null;
   }
   const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
@@ -174,6 +176,11 @@ export async function POST(request: Request) {
   if (officeId === null) return reply({ ok: false, code: "unauthorized", message: "사업장 접속 코드로 다시 입장해 주세요." }, 401);
   if (!(request.headers.get("content-type") ?? "").toLowerCase().startsWith("multipart/form-data")) {
     return reply({ ok: false, code: "invalid", message: "사진이나 PDF 파일을 올려 주세요." }, 400);
+  }
+  // 배포 환경에 AI 키가 없으면 사진 탓처럼 보이는 안내 대신 설정 문제임을 알린다 (2026-12-03: Vercel 환경 변수 누락으로 모든 업로드 실패)
+  if (!process.env.OPENAI_API_KEY) {
+    console.error("[POST /api/warranty/scan] OPENAI_API_KEY 가 설정되지 않았습니다 (Vercel 환경 변수 확인).");
+    return reply({ ok: false, code: "not_configured", message: "보증서 자동 읽기가 아직 설정되지 않았습니다. 담당 부서에 알려 주시고, 지금은 [직접 입력]으로 등록해 주세요." }, 503);
   }
   const tooLarge = () => reply({ ok: false, code: "too_large", message: "파일이 너무 큽니다 (4MB까지). PDF 는 보증서 쪽만 따로 저장해 올려 주세요." }, 413);
   if (Number(request.headers.get("content-length") ?? 0) > MAX_BYTES + 64 * 1024) return tooLarge();

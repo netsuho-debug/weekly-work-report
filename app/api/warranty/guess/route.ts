@@ -45,7 +45,11 @@ const TRADE_LIST = TRADES.filter((t) => t.code !== "other")
 
 async function askAi(title: string, content: string): Promise<string | null> {
   const key = process.env.OPENAI_API_KEY;
-  if (!key) return null;
+  if (!key) {
+    // 배포 환경(Vercel 환경 변수)에 키가 빠지면 조용히 낱말 짐작으로만 돌아가므로 기록을 남긴다
+    console.error("[POST /api/warranty/guess] OPENAI_API_KEY 가 설정되지 않아 낱말로만 짐작합니다.");
+    return null;
+  }
   const res = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
