@@ -131,7 +131,7 @@ async function ReportScreen() {
           <p className="text-sm text-sky-200">제출 마감 매주 {DEADLINE_LABEL_LONG}</p>
           {/* 2차 버전: 하자보증 대장 (PRD-v2-warranty.md must 1) */}
           <Link href="/warranty" className={BAND_BUTTON}>
-            하자보증
+            하자·품질보증
           </Link>
         </div>
         {/* 현재 상태 (DESIGN §1-2 "상단에 현재 상태를 표시") */}

@@ -128,14 +128,38 @@ export function statusOf(expiresOn: string, today: string): WarrantyStatus {
   return left < 0 ? "expired" : left <= EXPIRING_DAYS ? "expiring" : "active";
 }
 
+// ── 보증 종류 (PRD 11장: 품질보증서 확장) ─────────────────────────
+
+/** defect = 하자보수보증(보증기관 증권·법정 기간) / quality = 품질보증서(제조·시공사 발급, 보증서에 적힌 기간) */
+export type WarrantyKind = "defect" | "quality";
+export const WARRANTY_KINDS: readonly WarrantyKind[] = ["defect", "quality"];
+
+export const KIND_LABEL: Record<WarrantyKind, string> = {
+  defect: "하자보수보증",
+  quality: "품질보증서",
+};
+
+/** 종류별 최대 보증기간(년). 품질보증은 방수재 10년·태양광 모듈 25년처럼 길 수 있다 */
+export const MAX_YEARS: Record<WarrantyKind, number> = { defect: 10, quality: 30 };
+
+/** 종류마다 입력 칸 이름이 다르다 (같은 칸을 이름만 바꿔 쓴다) */
+export const KIND_TEXT: Record<WarrantyKind, { title: string; contractor: string; start: string; startShort: string }> = {
+  defect: { title: "공사명", contractor: "시공업체", start: "준공일", startShort: "준공" },
+  quality: { title: "제품·공사명", contractor: "보증 발급사", start: "보증 시작일", startShort: "시작" },
+};
+
+export const isWarrantyKind = (v: string): v is WarrantyKind => (WARRANTY_KINDS as readonly string[]).includes(v);
+
 // ── 입력 검사 ─────────────────────────────────────────────────────
 
 export const TITLE_MAX = 100;
 export const LOCATION_MAX = 30;
 export const CONTRACTOR_MAX = 50;
+export const COVERAGE_MAX = 200;
 
 /** 화면 입력 칸에 적힌 값 (전부 글자) */
 export type WarrantyInput = {
+  kind: string;
   title: string;
   trade: string;
   building: string;
@@ -147,11 +171,13 @@ export type WarrantyInput = {
   years: string;
   bondAmount: string;
   bondExpiresOn: string;
+  coverage: string;
 };
 
 export type WarrantyField = keyof WarrantyInput;
 
 export const EMPTY_INPUT: WarrantyInput = {
+  kind: "defect",
   title: "",
   trade: "",
   building: "",
@@ -163,10 +189,12 @@ export const EMPTY_INPUT: WarrantyInput = {
   years: "",
   bondAmount: "",
   bondExpiresOn: "",
+  coverage: "",
 };
 
 /** 검사를 통과한 보증 1건 (저장소에 넣는 모양) */
 export type ValidWarranty = {
+  kind: WarrantyKind;
   title: string;
   trade: string;
   building: string;
@@ -179,6 +207,7 @@ export type ValidWarranty = {
   expiresOn: string;
   bondAmount: number | null;
   bondExpiresOn: string | null;
+  coverage: string;
 };
 
 const optionalText = (max: number) => z.string().trim().max(max, `${max}자 이내로 입력해 주세요.`);
@@ -191,7 +220,8 @@ const dateText = (message: string) =>
 
 export const warrantyInputSchema = z
   .object({
-    title: z.string().trim().min(1, "공사명을 입력해 주세요.").max(TITLE_MAX, `공사명은 ${TITLE_MAX}자 이내로 입력해 주세요.`),
+    kind: z.enum(["defect", "quality"], { message: "보증 종류를 골라 주세요." }),
+    title: z.string().trim().min(1, "공사명(제품명)을 입력해 주세요.").max(TITLE_MAX, `공사명은 ${TITLE_MAX}자 이내로 입력해 주세요.`),
     trade: z.enum(TRADE_CODES, { message: "공종을 골라 주세요." }),
     building: optionalText(LOCATION_MAX),
     floor: optionalText(LOCATION_MAX),
@@ -204,10 +234,11 @@ export const warrantyInputSchema = z
       .max(20, "연락처는 20자 이내로 입력해 주세요.")
       .refine((v) => v === "" || /^[\d\-() ]+$/.test(v), "연락처는 숫자와 하이픈(-)만 입력해 주세요."),
     completedOn: dateText("준공일을 골라 주세요."),
+    // 종류별 상한(하자 10년·품질 30년)은 아래 superRefine 에서 본다
     years: z
       .string()
       .trim()
-      .refine((v) => /^\d{1,2}$/.test(v) && Number(v) >= 1 && Number(v) <= 10, "보증기간은 1~10년 사이 숫자로 입력해 주세요."),
+      .refine((v) => /^\d{1,2}$/.test(v) && Number(v) >= 1 && Number(v) <= MAX_YEARS.quality, "보증기간은 1년 이상 숫자로 입력해 주세요."),
     bondAmount: z
       .string()
       .refine((v) => {
@@ -215,12 +246,22 @@ export const warrantyInputSchema = z
         return t === "" || (/^\d+$/.test(t) && Number.isSafeInteger(Number(t)));
       }, "보증금은 0 이상의 숫자만 입력해 주세요."),
     bondExpiresOn: z.string().trim().refine((v) => v === "" || isValidDate(v), "보증증권 만료일을 날짜로 골라 주세요."),
+    coverage: optionalText(COVERAGE_MAX),
+  })
+  .superRefine((v, ctx) => {
+    const max = MAX_YEARS[v.kind];
+    if (/^\d{1,2}$/.test(v.years) && Number(v.years) > max) {
+      ctx.addIssue({ code: "custom", path: ["years"], message: `${KIND_LABEL[v.kind]} 보증기간은 1~${max}년 사이로 입력해 주세요.` });
+    }
   })
   .transform(
     (v): ValidWarranty => {
       const bond = v.bondAmount.replace(/[,\s]/g, "");
       const years = Number(v.years);
+      // 품질보증서에는 보증금·증권이 없다 → 저장하지 않는다
+      const isQuality = v.kind === "quality";
       return {
+        kind: v.kind,
         title: v.title,
         trade: v.trade,
         building: v.building,
@@ -231,8 +272,9 @@ export const warrantyInputSchema = z
         completedOn: v.completedOn,
         years,
         expiresOn: addYears(v.completedOn, years),
-        bondAmount: bond === "" ? null : Number(bond),
-        bondExpiresOn: v.bondExpiresOn === "" ? null : v.bondExpiresOn,
+        bondAmount: isQuality || bond === "" ? null : Number(bond),
+        bondExpiresOn: isQuality || v.bondExpiresOn === "" ? null : v.bondExpiresOn,
+        coverage: v.coverage,
       };
     },
   );
@@ -299,6 +341,7 @@ export type WarrantyView = ValidWarranty & {
 /** 저장된 보증 → 입력 칸 모양 (수정할 때 처음 값) */
 export function toInput(w: WarrantyView): WarrantyInput {
   return {
+    kind: w.kind,
     title: w.title,
     trade: w.trade,
     building: w.building,
@@ -310,6 +353,7 @@ export function toInput(w: WarrantyView): WarrantyInput {
     years: String(w.years),
     bondAmount: w.bondAmount === null ? "" : formatNumberWithComma(w.bondAmount),
     bondExpiresOn: w.bondExpiresOn ?? "",
+    coverage: w.coverage,
   };
 }
 

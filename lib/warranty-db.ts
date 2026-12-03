@@ -1,17 +1,18 @@
-// PRD-v2-warranty.md must 1 — 하자보증 대장을 저장소(Supabase warranties 표)에서 읽고 쓴다. 서버 전용.
+// PRD-v2-warranty.md must 1·11장 — 하자보증·품질보증서 대장을 저장소(Supabase warranties 표)에서 읽고 쓴다. 서버 전용.
 // 청사 번호는 항상 부르는 쪽(접속 정보)이 넘겨 준다. 요청 내용에 담긴 청사 번호는 쓰지 않는다.
 
 import "server-only";
 import { getDb } from "./db";
 import { TEST_OFFICE } from "./offices";
-import type { ClaimDecision, ClaimView, ValidWarranty, WarrantyView } from "./warranty";
+import { isWarrantyKind, type ClaimDecision, type ClaimView, type ValidWarranty, type WarrantyView } from "./warranty";
 
 const COLUMNS =
-  "id, office_id, title, trade, building, floor, part, contractor, contractor_phone, completed_on, years, expires_on, bond_amount, bond_expires_on";
+  "id, office_id, kind, title, trade, building, floor, part, contractor, contractor_phone, completed_on, years, expires_on, bond_amount, bond_expires_on, coverage";
 
 type Row = {
   id: number;
   office_id: number;
+  kind: string;
   title: string;
   trade: string;
   building: string;
@@ -24,12 +25,14 @@ type Row = {
   expires_on: string;
   bond_amount: number | null;
   bond_expires_on: string | null;
+  coverage: string;
 };
 
 function toView(r: Row): WarrantyView {
   return {
     id: r.id,
     officeId: r.office_id,
+    kind: isWarrantyKind(r.kind) ? r.kind : "defect",
     title: r.title,
     trade: r.trade,
     building: r.building,
@@ -42,11 +45,13 @@ function toView(r: Row): WarrantyView {
     expiresOn: r.expires_on,
     bondAmount: r.bond_amount === null ? null : Number(r.bond_amount),
     bondExpiresOn: r.bond_expires_on,
+    coverage: r.coverage ?? "",
   };
 }
 
 function toRow(v: ValidWarranty) {
   return {
+    kind: v.kind,
     title: v.title,
     trade: v.trade,
     building: v.building,
@@ -59,6 +64,7 @@ function toRow(v: ValidWarranty) {
     expires_on: v.expiresOn,
     bond_amount: v.bondAmount,
     bond_expires_on: v.bondExpiresOn,
+    coverage: v.coverage,
   };
 }
 

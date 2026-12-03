@@ -215,3 +215,14 @@ create table if not exists public.warranty_claims (
 create index if not exists warranty_claims_office_week on public.warranty_claims (office_id, week_start);
 
 alter table public.warranty_claims enable row level security;
+
+-- ═══════════════════════════════════════════════════════════════
+-- 2차 버전 11장 (2026-12-03): 품질보증서도 같은 대장에서 관리
+-- ═══════════════════════════════════════════════════════════════
+-- kind: defect(하자보수보증, 기존 건 모두) / quality(품질보증서 — 제조·시공사 발급, 보증금 없음)
+-- coverage: 보증 범위·조건 메모 (예: 누수 시 무상 재시공)
+-- 품질보증은 방수재 10년·태양광 모듈 25년처럼 길어 보증기간 상한을 30년으로 넓힌다 (하자보수보증 10년 상한은 앱 검사가 지킨다)
+alter table public.warranties add column if not exists kind text not null default 'defect' check (kind in ('defect', 'quality'));
+alter table public.warranties add column if not exists coverage text not null default '' check (char_length(coverage) <= 200);
+alter table public.warranties drop constraint if exists warranties_years_check;
+alter table public.warranties add constraint warranties_years_check check (years between 1 and 30);

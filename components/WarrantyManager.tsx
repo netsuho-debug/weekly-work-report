@@ -1,6 +1,6 @@
 "use client";
 
-// PRD-v2-warranty.md must 1 — 관리소장의 하자보증 대장 화면 (내 청사만)
+// PRD-v2-warranty.md must 1·11장 — 관리소장의 하자보증·품질보증서 대장 화면 (내 청사만)
 // 위: [+ 보증 건 등록] 버튼과 입력 폼 / 아래: 만료가 가까운 순 목록 (고치기·지우기)
 // 저장·고치기·지우기 뒤에는 router.refresh() 로 서버가 다시 읽은 목록을 보여 준다.
 
@@ -12,7 +12,10 @@ import {
   EMPTY_INPUT,
   getTrade,
   isValidDate,
+  KIND_LABEL,
+  KIND_TEXT,
   locationText,
+  MAX_YEARS,
   SCAN_MAX_BYTES,
   sortByExpiry,
   toInput,
@@ -22,11 +25,12 @@ import {
   type WarrantyErrors,
   type WarrantyField,
   type WarrantyInput,
+  type WarrantyKind,
   type WarrantyResponse,
   type WarrantyView,
 } from "@/lib/warranty";
 import { PANEL } from "./PageShell";
-import WarrantyBadge from "./WarrantyBadge";
+import WarrantyBadge, { KindTag } from "./WarrantyBadge";
 
 const inputBase =
   "w-full rounded-md border bg-white px-3 py-2 text-base text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2";
@@ -56,9 +60,12 @@ export default function WarrantyManager({ items, today, prefill = null }: { item
   const show = (f: WarrantyField) => (submitted || touched[f] ? errors[f] : undefined);
 
   const trade = getTrade(input.trade);
+  // 보증 종류 (PRD 11장): 품질보증서는 칸 이름이 다르고, 법정 기본 기간을 채우지 않으며, 보증금 칸이 없다
+  const kind: WarrantyKind = input.kind === "quality" ? "quality" : "defect";
+  const text = KIND_TEXT[kind];
   const yearsNum = /^\d{1,2}$/.test(input.years) ? Number(input.years) : null;
   const previewExpires =
-    isValidDate(input.completedOn) && yearsNum !== null && yearsNum >= 1 && yearsNum <= 10 ? addYears(input.completedOn, yearsNum) : null;
+    isValidDate(input.completedOn) && yearsNum !== null && yearsNum >= 1 && yearsNum <= MAX_YEARS[kind] ? addYears(input.completedOn, yearsNum) : null;
 
   /** AI 공종 추정: 결과를 공종 칸에 채우고(기본 보증기간도 함께), "AI 추정 — 계약서 확인 필요"로 표시한다 */
   async function guessTrade(title: string, content: string) {
@@ -145,13 +152,14 @@ export default function WarrantyManager({ items, today, prefill = null }: { item
       }
       const f = data.fields;
       // 읽은 값으로 새 등록 폼을 연다. 공종만 읽고 기간을 못 읽었으면 법정 기본 기간을 채운다
-      const years = f.years ?? (f.trade ? String(getTrade(f.trade)?.years ?? "") : "");
+      // 품질보증서는 법정 기본 기간을 채우지 않는다 (보증서의 기간을 써야 한다)
+      const years = f.years ?? (f.trade && f.kind !== "quality" ? String(getTrade(f.trade)?.years ?? "") : "");
       open({ kind: "new" }, { ...EMPTY_INPUT, ...f, years });
       if (f.trade) setAiTrade({ code: f.trade, source: "ai" });
       setScanNotes(data.notes);
       setMessage({
         kind: "ok",
-        text: `보증서 ${isPdf ? "PDF" : "사진"}에서 읽은 내용을 채웠습니다. 원본과 맞는지 확인한 뒤 [저장]을 눌러 주세요.`,
+        text: `${f.kind === "quality" ? "품질보증서" : "보증서"} ${isPdf ? "PDF" : "사진"}에서 읽은 내용을 채웠습니다. 원본과 맞는지 확인한 뒤 [저장]을 눌러 주세요.`,
       });
     } catch {
       setMessage({ kind: "error", text: "서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요." });
@@ -182,8 +190,15 @@ export default function WarrantyManager({ items, today, prefill = null }: { item
     });
     setInput((prev) => {
       const next = { ...prev, [field]: value };
+      // 품질보증서로 바꾸면 공종 법정 기본값으로 채워 둔 기간을 비운다 (보증서 기간을 적게), 하자보수보증으로 돌아오면 다시 채운다
+      if (field === "kind") {
+        const legal = getTrade(prev.trade)?.years;
+        if (value === "quality" && legal != null && prev.years === String(legal)) next.years = "";
+        if (value === "defect" && prev.years === "" && legal != null) next.years = String(legal);
+      }
       // 공종을 바꾸면, 보증기간이 비었거나 이전 공종의 기본값 그대로일 때만 새 기본값으로 채운다 (계약서 값으로 고친 것은 지키기)
-      if (field === "trade") {
+      // 품질보증서는 법정 기본값을 쓰지 않는다
+      if (field === "trade" && prev.kind !== "quality") {
         const before = getTrade(prev.trade)?.years;
         const after = getTrade(value)?.years;
         if (prev.years === "" || (before !== undefined && before !== null && prev.years === String(before))) {
@@ -307,7 +322,7 @@ export default function WarrantyManager({ items, today, prefill = null }: { item
             disabled={scanning}
             className="w-full rounded-lg bg-brand px-3 py-3 text-base font-semibold text-white hover:bg-brand-dark disabled:cursor-wait disabled:opacity-60"
           >
-            {scanning ? "읽는 중..." : "📄 보증서 파일 선택 (사진·PDF)"}
+            {scanning ? "읽는 중..." : "📄 보증서·품질보증서 파일 선택 (사진·PDF)"}
           </button>
           <button
             type="button"
@@ -317,12 +332,12 @@ export default function WarrantyManager({ items, today, prefill = null }: { item
             + 직접 입력
           </button>
           <p className="text-xs text-zinc-500">
-            보증서(하자보수보증증권)를 사진·PDF 파일로 올리면 AI 가 공사명·공종·기간·업체·보증금을 읽어 칸을 채웁니다. 휴대폰에서는 파일 선택 창에서 바로 사진을 찍을 수도 있습니다.
+            하자보수보증증권이나 제조사·시공사의 품질보증서를 사진·PDF 파일로 올리면 AI 가 종류·공사명(제품명)·공종·기간·업체·보증금·보증 조건을 읽어 칸을 채웁니다. 휴대폰에서는 파일 선택 창에서 바로 사진을 찍을 수도 있습니다.
             파일은 읽는 데만 쓰고 저장하지 않습니다. (PDF 는 4MB 까지)
           </p>
         </div>
       ) : (
-        <form onSubmit={handleSave} noValidate aria-label="하자보증 입력" className={`${PANEL} space-y-3 px-4 py-4 sm:px-6 sm:py-5`}>
+        <form onSubmit={handleSave} noValidate aria-label="보증 건 입력" className={`${PANEL} space-y-3 px-4 py-4 sm:px-6 sm:py-5`}>
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-base font-bold sm:text-lg">{editing.kind === "new" ? "보증 건 등록" : "보증 건 고치기"}</h2>
             {editing.kind === "new" && (
@@ -336,6 +351,28 @@ export default function WarrantyManager({ items, today, prefill = null }: { item
               </button>
             )}
           </div>
+          <fieldset>
+            <legend className="mb-1 text-sm font-medium">
+              보증 종류 <span className="text-red-600">*</span>
+            </legend>
+            <div className="grid grid-cols-2 gap-2" role="radiogroup">
+              {(["defect", "quality"] as const).map((k) => (
+                <label
+                  key={k}
+                  className={`flex cursor-pointer flex-col rounded-md border px-3 py-2 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand/30 ${
+                    kind === k ? "border-brand bg-blue-50 font-semibold text-brand-dark" : "border-zinc-300 bg-white text-zinc-700"
+                  }`}
+                >
+                  <input type="radio" name="w-kind" value={k} checked={kind === k} onChange={() => set("kind", k)} className="sr-only" />
+                  {KIND_LABEL[k]}
+                  <span className="text-[11px] font-normal text-zinc-500">
+                    {k === "defect" ? "보증기관 증권 · 법정 기간" : "제조·시공사 발급 · 보증서 기간"}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
           {scanNotes.length > 0 && (
             <ul role="status" className="list-disc rounded-md bg-orange-50 py-2 pl-7 pr-3 text-xs text-orange-900">
               {scanNotes.map((n) => (
@@ -344,7 +381,10 @@ export default function WarrantyManager({ items, today, prefill = null }: { item
             </ul>
           )}
 
-          {field("title", "공사명", { required: true, placeholder: "예: 본관 옥상 방수 공사" })}
+          {field("title", text.title, {
+            required: true,
+            placeholder: kind === "quality" ? "예: 옥상 우레탄 방수재, 태양광 모듈" : "예: 본관 옥상 방수 공사",
+          })}
 
           <div>
             <label htmlFor="w-trade" className="mb-1 block text-sm font-medium">
@@ -374,7 +414,11 @@ export default function WarrantyManager({ items, today, prefill = null }: { item
             </select>
             <p className={`mt-1 text-xs ${show("trade") ? "text-red-600" : "text-zinc-500"}`}>
               {show("trade") ??
-                (trade ? `근거: ${trade.law}${trade.years !== null ? ` · 기본 ${trade.years}년` : ""}` : "공종을 고르면 법정 기본 보증기간이 채워집니다.")}
+                (kind === "quality"
+                  ? "공종은 보수 작업과 맞춰 보는 데 씁니다. 품질보증 기간은 보증서에 적힌 기간을 적으세요."
+                  : trade
+                    ? `근거: ${trade.law}${trade.years !== null ? ` · 기본 ${trade.years}년` : ""}`
+                    : "공종을 고르면 법정 기본 보증기간이 채워집니다.")}
             </p>
             {aiTrade && aiTrade.code === input.trade && (
               <p role="status" className="mt-1 rounded-md bg-orange-50 px-2 py-1 text-xs font-medium text-orange-900">
@@ -392,16 +436,16 @@ export default function WarrantyManager({ items, today, prefill = null }: { item
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            {field("completedOn", "준공일", { required: true, type: "date" })}
+            {field("completedOn", text.start, { required: true, type: "date" })}
             {field("years", "보증기간(년)", {
               required: true,
               inputMode: "numeric",
-              hint: "계약서 기간이 다르면 계약서대로 고치세요",
+              hint: kind === "quality" ? "보증서에 적힌 기간 (1~30년)" : "계약서 기간이 다르면 계약서대로 고치세요",
             })}
           </div>
           <p role="status" className="rounded-md bg-zinc-50 px-3 py-2 text-sm text-zinc-700">
             만료일: <strong className="tabular-nums">{previewExpires ?? "—"}</strong>
-            <span className="text-xs text-zinc-500"> (준공일 + 보증기간, 자동 계산)</span>
+            <span className="text-xs text-zinc-500"> ({text.start} + 보증기간, 자동 계산)</span>
           </p>
 
           <fieldset>
@@ -414,13 +458,19 @@ export default function WarrantyManager({ items, today, prefill = null }: { item
           </fieldset>
 
           <div className="grid grid-cols-2 gap-3">
-            {field("contractor", "시공업체", { placeholder: "회사명" })}
+            {field("contractor", text.contractor, { placeholder: kind === "quality" ? "제조·공급·시공사 회사명" : "회사명" })}
             {field("contractorPhone", "업체 대표번호", { placeholder: "02-000-0000", hint: "개인 휴대폰 번호는 적지 마세요" })}
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            {field("bondAmount", "하자보수보증금(원)", { inputMode: "numeric", placeholder: "비워도 됨" })}
-            {field("bondExpiresOn", "보증증권 만료일", { type: "date" })}
-          </div>
+          {kind === "defect" && (
+            <div className="grid grid-cols-2 gap-3">
+              {field("bondAmount", "하자보수보증금(원)", { inputMode: "numeric", placeholder: "비워도 됨" })}
+              {field("bondExpiresOn", "보증증권 만료일", { type: "date" })}
+            </div>
+          )}
+          {field("coverage", "보증 범위·조건", {
+            placeholder: kind === "quality" ? "예: 누수 발생 시 무상 재시공" : "비워도 됨",
+            hint: "200자까지. 담당자 이름·휴대폰 번호는 적지 마세요",
+          })}
 
           <div className="flex gap-2 pt-1">
             <button
@@ -448,7 +498,11 @@ export default function WarrantyManager({ items, today, prefill = null }: { item
 
       <section aria-label="하자보증 목록" className={`${PANEL} px-4 sm:px-6`}>
         <h2 className="border-b border-zinc-100 py-3 text-sm font-bold">
-          우리 청사 보증 {items.length}건 <span className="font-normal text-zinc-500">· 만료가 가까운 순</span>
+          우리 청사 보증 {items.length}건
+          <span className="font-normal text-zinc-500">
+            {" "}
+            (품질보증서 {items.filter((w) => w.kind === "quality").length}건) · 만료가 가까운 순
+          </span>
         </h2>
         {sorted.length === 0 ? (
           <p className="py-6 text-center text-sm text-zinc-500">아직 등록한 보증 건이 없습니다.</p>
@@ -458,7 +512,10 @@ export default function WarrantyManager({ items, today, prefill = null }: { item
               <li key={w.id} className="py-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold">{w.title}</p>
+                    <p className="text-sm font-semibold">
+                      <KindTag kind={w.kind} />
+                      {w.title}
+                    </p>
                     <p className="text-xs text-zinc-500">
                       {getTrade(w.trade)?.label ?? w.trade}
                       {locationText(w) && ` · ${locationText(w)}`}
@@ -467,12 +524,13 @@ export default function WarrantyManager({ items, today, prefill = null }: { item
                   <WarrantyBadge expiresOn={w.expiresOn} today={today} />
                 </div>
                 <p className="mt-1.5 text-xs text-zinc-600 tabular-nums">
-                  준공 {w.completedOn} → 만료 <strong>{w.expiresOn}</strong> ({w.years}년)
+                  {KIND_TEXT[w.kind].startShort} {w.completedOn} → 만료 <strong>{w.expiresOn}</strong> ({w.years}년)
                   {w.contractor && ` · ${w.contractor}`}
                   {w.contractorPhone && ` ${w.contractorPhone}`}
                   {w.bondAmount !== null && ` · 보증금 ${formatWon(w.bondAmount)}`}
                   {w.bondExpiresOn && ` (증권 만료 ${w.bondExpiresOn})`}
                 </p>
+                {w.coverage && <p className="mt-0.5 text-xs text-zinc-500">보증 범위: {w.coverage}</p>}
                 <div className="mt-2 flex gap-2">
                   <button
                     type="button"

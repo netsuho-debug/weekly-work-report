@@ -20,7 +20,7 @@ import { savedBudget, statusOf, todayKst, type ClaimView, type WarrantyView } fr
 import { fetchClaims, fetchWarranties } from "@/lib/warranty-db";
 
 export const metadata: Metadata = {
-  title: "하자보증 대장 | 청사별 주간 공사·작업 현황",
+  title: "하자·품질보증 대장 | 청사별 주간 공사·작업 현황",
 };
 
 type SearchParams = Promise<{ [key: string]: string | string[] | undefined }>;
@@ -51,14 +51,14 @@ async function WarrantyScreen({ searchParams }: { searchParams: SearchParams }) 
   return (
     <PageShell>
       <PageBand
-        title={`${office.name} 하자보증`}
+        title={`${office.name} 하자·품질보증`}
         right={
           <Link href="/report" className={BAND_BUTTON}>
             주간 보고로
           </Link>
         }
       >
-        <p className="mt-1.5 text-sm text-sky-200">준공한 공사의 하자보증 기간을 등록해 두면, 만료가 가까운 순으로 보여 줍니다.</p>
+        <p className="mt-1.5 text-sm text-sky-200">준공한 공사의 하자보증과 제조·시공사의 품질보증서를 등록해 두면, 만료가 가까운 순으로 보여 줍니다.</p>
         {items !== null && (
           <p className="mt-2 text-sm">
             <span className="text-sky-200">올해 하자 청구로 아낀 예산 </span>
@@ -67,7 +67,7 @@ async function WarrantyScreen({ searchParams }: { searchParams: SearchParams }) 
           </p>
         )}
         <p role="note" className="mt-3 border-t border-white/15 pt-2.5 text-xs text-sky-100">
-          ⚠ 보증기간은 계약서에 적힌 기간이 우선입니다. 업체는 회사명과 대표번호만 적어 주세요.
+          ⚠ 보증기간은 계약서·보증서에 적힌 기간이 우선입니다. 업체는 회사명과 대표번호만 적어 주세요.
         </p>
       </PageBand>
 

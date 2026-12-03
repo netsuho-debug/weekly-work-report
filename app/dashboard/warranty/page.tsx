@@ -1,5 +1,6 @@
 // PRD-v2-warranty.md must 1 — 부서용 하자보증 현황 `/dashboard/warranty` (13곳 전체, 보기 전용)
-// - 만료가 가까운 순으로 보여 주고, 청사·공종 묶음으로 골라 볼 수 있다 (?office=N&group=이름, 주소에 남는다)
+// - 만료가 가까운 순으로 보여 주고, 청사·공종 묶음·보증 종류로 골라 볼 수 있다 (?office=N&group=이름&kind=quality, 주소에 남는다)
+// - 품질보증서(PRD 11장)도 같은 목록에 [품질보증] 표시로 함께 보여 준다
 // - 머리띠 숫자 3개: 보증 중 / 만료 임박(90일 이내) / 만료. 숫자 한 줄만 쓰고 그래프는 쓰지 않는다 (PRD 6장)
 // - 고치기는 관리소장 화면에서만 한다 (PRD 9장 4번: 부서는 조회)
 
@@ -10,7 +11,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import AutoSubmitSelect from "@/components/AutoSubmitSelect";
 import { BAND_BUTTON, PageBand, PageShell, PANEL } from "@/components/PageShell";
-import WarrantyBadge from "@/components/WarrantyBadge";
+import WarrantyBadge, { KindTag } from "@/components/WarrantyBadge";
 import WarrantyImport from "@/components/WarrantyImport";
 import { noscriptButtonClass, selectClass } from "@/components/WeekPicker";
 import { formatWon } from "@/lib/amount";
@@ -18,6 +19,9 @@ import { getOfficeById, OFFICES } from "@/lib/offices";
 import { isDeptSession } from "@/lib/session";
 import {
   getTrade,
+  isWarrantyKind,
+  KIND_LABEL,
+  KIND_TEXT,
   locationText,
   savedBudget,
   sortByExpiry,
@@ -30,7 +34,7 @@ import {
 import { fetchClaims, fetchWarranties } from "@/lib/warranty-db";
 
 export const metadata: Metadata = {
-  title: "하자보증 현황 | 청사별 주간 공사·작업 현황",
+  title: "하자·품질보증 현황 | 청사별 주간 공사·작업 현황",
 };
 
 type SearchParams = Promise<{ [key: string]: string | string[] | undefined }>;
@@ -45,6 +49,8 @@ async function WarrantyDashboard({ searchParams }: { searchParams: SearchParams 
   const officeId = officeParam && /^\d{1,2}$/.test(officeParam) ? (getOfficeById(Number(officeParam))?.id ?? null) : null;
   const groupParam = first(params.group);
   const group = groupParam && TRADE_GROUPS.includes(groupParam) ? groupParam : null;
+  const kindParam = first(params.kind) ?? "";
+  const kind = isWarrantyKind(kindParam) ? kindParam : null;
 
   const today = todayKst();
   let all: WarrantyView[] | null = null;
@@ -58,7 +64,10 @@ async function WarrantyDashboard({ searchParams }: { searchParams: SearchParams 
   const saved = savedBudget(claims.filter((c) => officeId === null || c.officeId === officeId));
 
   const filtered = (all ?? []).filter(
-    (w) => (officeId === null || w.officeId === officeId) && (group === null || getTrade(w.trade)?.group === group),
+    (w) =>
+      (officeId === null || w.officeId === officeId) &&
+      (group === null || getTrade(w.trade)?.group === group) &&
+      (kind === null || w.kind === kind),
   );
   const sorted = sortByExpiry(filtered, today);
   const count = (s: "active" | "expiring" | "expired") => filtered.filter((w) => statusOf(w.expiresOn, today) === s).length;
@@ -66,7 +75,7 @@ async function WarrantyDashboard({ searchParams }: { searchParams: SearchParams 
   return (
     <PageShell width="lg">
       <PageBand
-        title="하자보증 현황"
+        title="하자·품질보증 현황"
         right={
           <Link href="/dashboard" className={BAND_BUTTON}>
             주간 현황으로
@@ -74,7 +83,7 @@ async function WarrantyDashboard({ searchParams }: { searchParams: SearchParams 
         }
       >
         <div className="mt-1 flex items-center justify-between gap-3">
-          <p className="text-xs text-sky-200">13곳 관리소장이 등록한 보증 건 · 만료가 가까운 순 · 오늘 {today}</p>
+          <p className="text-xs text-sky-200">13곳 관리소장이 등록한 하자보수보증·품질보증서 · 만료가 가까운 순 · 오늘 {today}</p>
           {/* 파일 내려받기라서 화면 이동용 Link 가 아닌 일반 링크 */}
           <a
             href="/api/warranty/export"
@@ -125,7 +134,7 @@ async function WarrantyDashboard({ searchParams }: { searchParams: SearchParams 
           )}
 
           <section aria-label="하자보증 목록" className={`${PANEL} px-4 sm:px-6`}>
-            <form action="/dashboard/warranty" method="get" className="flex gap-2 border-b border-zinc-100 py-3">
+            <form action="/dashboard/warranty" method="get" className="flex flex-wrap gap-2 border-b border-zinc-100 py-3">
               <label htmlFor="w-office" className="sr-only">
                 사업장 고르기
               </label>
@@ -145,6 +154,17 @@ async function WarrantyDashboard({ searchParams }: { searchParams: SearchParams 
                 {TRADE_GROUPS.map((g) => (
                   <option key={g} value={g}>
                     {g}
+                  </option>
+                ))}
+              </AutoSubmitSelect>
+              <label htmlFor="w-kind" className="sr-only">
+                보증 종류 고르기
+              </label>
+              <AutoSubmitSelect key={`k${kind ?? "all"}`} id="w-kind" name="kind" defaultValue={kind ?? ""} className={selectClass}>
+                <option value="">전체 종류</option>
+                {(["defect", "quality"] as const).map((k) => (
+                  <option key={k} value={k}>
+                    {KIND_LABEL[k]}
                   </option>
                 ))}
               </AutoSubmitSelect>
@@ -168,6 +188,7 @@ async function WarrantyDashboard({ searchParams }: { searchParams: SearchParams 
                         <p className="text-sm">
                           <span className="font-semibold text-brand">{getOfficeById(w.officeId)?.name}</span>
                           <span className="mx-1.5 text-zinc-300">|</span>
+                          <KindTag kind={w.kind} />
                           <span className="font-semibold">{w.title}</span>
                         </p>
                         <p className="text-xs text-zinc-500">
@@ -178,11 +199,12 @@ async function WarrantyDashboard({ searchParams }: { searchParams: SearchParams 
                       <WarrantyBadge expiresOn={w.expiresOn} today={today} />
                     </div>
                     <p className="mt-1.5 text-xs text-zinc-600 tabular-nums">
-                      준공 {w.completedOn} → 만료 <strong>{w.expiresOn}</strong> ({w.years}년)
+                      {KIND_TEXT[w.kind].startShort} {w.completedOn} → 만료 <strong>{w.expiresOn}</strong> ({w.years}년)
                       {w.contractor && ` · ${w.contractor}`}
                       {w.contractorPhone && ` ${w.contractorPhone}`}
                       {w.bondAmount !== null && ` · 보증금 ${formatWon(w.bondAmount)}`}
                     </p>
+                    {w.coverage && <p className="mt-0.5 text-xs text-zinc-500">보증 범위: {w.coverage}</p>}
                   </li>
                 ))}
               </ul>

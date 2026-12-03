@@ -1,4 +1,4 @@
-// PRD-v2-warranty.md must 1 — 하자보증 대장 저장 API (관리소장, 자기 청사만)
+// PRD-v2-warranty.md must 1·11장 — 하자보증·품질보증서 대장 저장 API (관리소장, 자기 청사만)
 //
 // POST   /api/warranty  { input }          → 새로 등록
 // PUT    /api/warranty  { id, input }      → 고치기
@@ -18,6 +18,9 @@ function reply(body: WarrantyResponse, status: number) {
 }
 
 const inputShape = z.object({
+  // 품질보증서 확장(PRD 11장). 예전 화면에서 온 요청은 하자보수보증으로 본다
+  kind: z.string().default("defect"),
+  coverage: z.string().default(""),
   title: z.string(),
   trade: z.string(),
   building: z.string(),
